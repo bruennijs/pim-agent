@@ -5,7 +5,7 @@ description: Add a new capability to pim-agent (contract, manifest, implementati
 
 # New capability
 
-Read first: `AGENTS.md`, `docs/adr/0004-capabilities-with-replaceable-implementations.md`, `contracts/AGENTS.md`, `capabilities/AGENTS.md`.
+Read first: `AGENTS.md`, architecture sections 4.3 and 4.4, `contracts/AGENTS.md`, `capabilities/AGENTS.md`.
 
 1. **Name** it `<domain>.<verb>[_<object>]`. Check `capabilities/` that it does not exist yet.
 2. **Contract:** add input and output models in `contracts/src/pim_contracts/<domain>.py`. Export JSON Schemas.

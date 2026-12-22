@@ -12,8 +12,7 @@ Scope of the first stage: use cases 1.1, 1.2, 1.3, 3.1, 3.3, 4.1, 4.2, 4.4, 5.1,
 
 | Path | Content | Area rules |
 |---|---|---|
-| `docs/architecture/architecture.md` | Target architecture (arc42, lean) | – |
-| `docs/adr/` | Architecture decisions (ADR), binding once *Accepted* | – |
+| `docs/architecture/architecture.md` | Binding target architecture – the only architecture source | – |
 | `contracts/` | Pydantic models shared by all components | [`CON-*`](contracts/AGENTS.md) |
 | `workflows/` | Temporal workflow code (coordinator) | [`WF-*`](workflows/AGENTS.md) |
 | `workers/` | Activity workers: `imap`, `caldav`, `smtp`, `scripts`, `hitl`, … | [`ACT-*`](workers/AGENTS.md) |
@@ -27,17 +26,19 @@ This file holds the rules that apply everywhere. Rules for one area live only in
 
 ## Technology (fixed)
 
-- Orchestration: **Temporal** ([ADR-0001](docs/adr/0001-temporal-as-orchestrator.md))
-- Workflows, workers and contracts: **Python**, Temporal Python SDK, **Pydantic v2** ([ADR-0002](docs/adr/0002-python-and-pydantic.md))
-- Services and scripts in other languages: allowed later, each one needs its own ADR
+- Orchestration: **Temporal**
+- Workflows, workers and contracts: **Python**, Temporal Python SDK, **Pydantic v2**
+- Services and scripts in other languages: allowed later, only after the maintainer decides
+
+Details: [architecture](docs/architecture/architecture.md) section 3.
 
 ## Core principles
 
 1. **Workflows coordinate, activities work.** A workflow decides what happens next. All I/O, all LLM calls and all side effects run in activities.
-2. **Capabilities, not implementations.** A workflow calls a capability (for example `mail.classify`). The manifest in `capabilities/` decides whether a rule, script, service, LLM agent or a cascade does the work ([ADR-0004](docs/adr/0004-capabilities-with-replaceable-implementations.md)).
+2. **Capabilities, not implementations.** A workflow calls a capability (for example `mail.classify`). The manifest in `capabilities/` decides whether a rule, script, service, LLM agent or a cascade does the work (architecture 4.3).
 3. **Deterministic first.** Use an LLM only when rules or code cannot solve the task. Every LLM result has a path to be replaced by deterministic code later.
-4. **Human in the loop for risky actions.** Agents propose; humans approve ([ADR-0005](docs/adr/0005-guardrails-and-approvals.md)).
-5. **Contracts first.** Change the Pydantic contract before the code that uses it ([ADR-0006](docs/adr/0006-contracts.md)).
+4. **Human in the loop for risky actions.** Agents propose; humans approve (architecture 5.2).
+5. **Contracts first.** Change the Pydantic contract before the code that uses it (architecture 4.4).
 6. **Privacy by default.** Mail content never leaves the encrypted payload.
 
 ## Rules
@@ -46,8 +47,8 @@ Format: `ID (level)` rule – *check*.
 
 ### General
 
-- **GEN-01 (MUST)** Everything in the repository is written in English: code, comments, docs, commit messages, ADRs. Exception: `research/`. – *review* ([ADR-0003](docs/adr/0003-english-only.md))
-- **GEN-02 (MUST)** A change that breaks or changes a rule in this file or in an area `AGENTS.md` needs a new or updated ADR in the same change. – *review*
+- **GEN-01 (MUST)** Everything in the repository is written in English: code, comments, docs, commit messages. Exception: `research/`. – *review*
+- **GEN-02 (MUST)** Do not read or change `docs/adr/`; it is the maintainer's decision log. `docs/architecture/architecture.md` is the only architecture source. If a task needs a change to the architecture or to a rule in any `AGENTS.md`, stop and describe the proposed change to the user instead of making it. – *permission deny in `opencode.jsonc`, review*
 - **GEN-03 (MUST)** No secrets in the repository. Credentials come from the environment (1Password injects them). – *secret scan in CI*
 - **GEN-04 (SHOULD)** Small changes: one capability, workflow or worker per change.
 - **GEN-05 (MUST)** Do not add a dependency with a license that is not OSI-approved (for example SUL, BUSL, SSPL, ELv2). – *license check in CI*
@@ -66,9 +67,9 @@ Format: `ID (level)` rule – *check*.
 - [ ] Tests: unit tests, workflow tests with the Temporal test environment, replay test for workflows
 - [ ] `make check` passes (format, lint, types, tests) – to be created with the first package
 - [ ] Capability manifest and docs updated
-- [ ] ADR added or updated if a rule or the architecture changes
+- [ ] Needed architecture or rule changes proposed to the user, not made
 - [ ] No rule in this file violated, or the violation of a SHOULD rule is explained
 
 ## Skills
 
-Use the skill when the task matches: `new-capability`, `new-workflow`, `new-worker`, `add-llm-agent`, `write-adr` (in `.opencode/skills/`).
+Use the skill when the task matches: `new-capability`, `new-workflow`, `new-worker`, `add-llm-agent` (in `.opencode/skills/`).

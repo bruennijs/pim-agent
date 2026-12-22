@@ -5,7 +5,7 @@ description: Add or change a Temporal workflow in pim-agent (deterministic code,
 
 # New or changed workflow
 
-Read first: `AGENTS.md`, `workflows/AGENTS.md`, `docs/adr/0001-temporal-as-orchestrator.md`, `docs/adr/0005-guardrails-and-approvals.md`, architecture sections 4.2 and 5.
+Read first: `AGENTS.md`, `workflows/AGENTS.md`, architecture sections 3, 4.2 and 5.
 
 1. **Contracts:** one input and one output model in `pim_contracts`.
 2. **Workflow ID:** define the stable business key (WF-02).

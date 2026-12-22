@@ -5,7 +5,7 @@ description: Add an LLM agent implementation for a capability in pim-agent (agen
 
 # Add an LLM agent
 
-Read first: `AGENTS.md`, `agents/AGENTS.md`, `docs/adr/0004-capabilities-with-replaceable-implementations.md`, `docs/adr/0005-guardrails-and-approvals.md`.
+Read first: `AGENTS.md`, `agents/AGENTS.md`, architecture sections 4.3 and 5.2.
 
 1. **Justify:** write in `agents/<name>/README.md` why a rule or script is not enough and how the agent could be replaced later.
 2. **Create** `agents/<name>/` with `agent.yaml`, `prompt.md`, `rules.md`, `README.md`, `cases/`.

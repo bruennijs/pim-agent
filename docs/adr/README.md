@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-Format: [MADR](https://adr.github.io/madr/) (short form), see [0000-template.md](0000-template.md). Create new ADRs with the `write-adr` skill.
+Format: [MADR](https://adr.github.io/madr/) (short form), see [0000-template.md](0000-template.md). ADRs are maintained only by the maintainer and the `architect` agent ([.opencode/agents/architect.md](../../.opencode/agents/architect.md)). Other agents have no access; they work from [docs/architecture/architecture.md](../architecture/architecture.md), which the `architect` agent updates in the same change as every ADR.
 
 Status values: `Proposed` → `Accepted` → `Deprecated` or `Superseded by ADR-NNNN`. Only *Accepted* ADRs are binding. Never rewrite an accepted ADR; supersede it with a new one.
 

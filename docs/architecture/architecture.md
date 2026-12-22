@@ -1,6 +1,8 @@
 # Architecture – pim-agent
 
-Lean [arc42](https://arc42.org). Binding rules live in [AGENTS.md](../../AGENTS.md); decisions and their reasons live in [docs/adr](../adr/). Background research (German): [research/](../../research/).
+Lean [arc42](https://arc42.org). This document is the **condensed, binding target architecture** for implementation. It is derived from the architecture decisions kept by the maintainer; every accepted decision changes this document in the same change. Do not look for further architecture sources. Items marked *(proposed)* are not yet decided; implement them as described, but expect changes.
+
+Binding rules: [AGENTS.md](../../AGENTS.md) and the area `AGENTS.md` files.
 
 ## 1. Goals and constraints
 
@@ -17,6 +19,7 @@ Lean [arc42](https://arc42.org). Binding rules live in [AGENTS.md](../../AGENTS.
 - Only OSI-approved licenses.
 - No third-party SaaS that sees mail content.
 - Runs in two places: coordinator in the cloud, local workers (browser, human in the loop) in minikube.
+- Everything in the repository is written in English.
 
 ## 2. Context
 
@@ -43,14 +46,16 @@ Lean [arc42](https://arc42.org). Binding rules live in [AGENTS.md](../../AGENTS.
 
 ## 3. Solution strategy
 
-| Topic | Decision | ADR |
-|---|---|---|
-| Orchestration | Temporal; one workflow execution per mail | [0001](../adr/0001-temporal-as-orchestrator.md) |
-| Language | Python for workflows, workers, contracts | [0002](../adr/0002-python-and-pydantic.md) |
-| Language of the repo | English | [0003](../adr/0003-english-only.md) |
-| Work units | Capabilities with replaceable implementations | [0004](../adr/0004-capabilities-with-replaceable-implementations.md) |
-| Safety | Guardrails, approvals through workflow Updates | [0005](../adr/0005-guardrails-and-approvals.md) |
-| Data | Versioned Pydantic contracts, encrypted payloads | [0006](../adr/0006-contracts.md) |
+| Topic | Decision |
+|---|---|
+| Orchestration | Temporal is the only orchestrator. One workflow execution per mail. Workflows coordinate, activities do the work. Human decisions enter through Updates, state is read through Queries. |
+| Language | Python with the Temporal Python SDK for workflows and workers. Other languages for later services and scripts only after a separate decision. |
+| Contracts | Pydantic v2 models, `temporalio.contrib.pydantic.pydantic_data_converter` *(proposed)* |
+| Work units | Capabilities with replaceable implementations *(proposed)* |
+| Safety | Guardrails; approvals through the workflow Update `decide` *(proposed)* |
+| Tooling | `uv` workspace, `ruff`, `pyright` or `mypy` (strict), `pytest`, `make check` *(proposed)* |
+
+Rejected: other engines (Conductor OSS, Hatchet) and engines with non-OSI licenses (n8n, Restate, Inngest). Do not introduce a second orchestrator.
 
 ## 4. Building blocks
 
@@ -59,7 +64,7 @@ Lean [arc42](https://arc42.org). Binding rules live in [AGENTS.md](../../AGENTS.
 ```text
 pim-agent/
 ├── AGENTS.md
-├── pyproject.toml            # uv workspace root (proposed)
+├── pyproject.toml            # uv workspace root
 ├── contracts/                # package pim_contracts
 ├── workflows/                # package pim_workflows (coordinator)
 ├── workers/
@@ -71,7 +76,7 @@ pim-agent/
 ├── agents/                   # LLM agent definitions
 ├── capabilities/             # one manifest per capability
 ├── deploy/                   # compose, minikube, helm
-└── docs/
+└── docs/architecture/
 ```
 
 ### 4.2 Workflows
@@ -81,29 +86,57 @@ pim-agent/
 - `FollowUpWorkflow` – started by a schedule (3.3): compare sent mails with replies, create follow-up drafts.
 - `MailboxPollWorkflow` – started by a Temporal Schedule; lists new mails and starts `MailWorkflow` per mail. Duplicate starts are rejected by the workflow ID.
 
-### 4.3 Capabilities
+### 4.3 Capabilities *(proposed)*
 
-A capability is a named unit of work with an input and output contract, for example `mail.classify`, `mail.extract_invoice`, `calendar.find_conflicts`, `mail.draft_reply`. Each capability has a manifest in `capabilities/<name>.yaml` that selects the implementation:
+A capability is a named unit of work with an input and output contract. Name: `<domain>.<verb>[_<object>]`, for example `mail.classify`, `mail.extract_invoice`, `calendar.find_conflicts`, `mail.draft_reply`. Workflows call capabilities through one capability client in `workflows/`; the client maps a capability to activity name and task queue. Workflows never change when the implementation changes.
 
 | Kind | Example |
 |---|---|
 | `rule` | sender in VIP list → priority high |
-| `script` | shell script that reads JSON on stdin and writes JSON on stdout |
+| `script` | shell script behind the script contract |
 | `service` | own microservice behind its own task queue |
 | `llm-agent` | prompt plus rules in `agents/<name>/` |
 | `cascade` | try `rule`, fall back to `llm-agent` below a confidence threshold |
 
-Details: [ADR-0004](../adr/0004-capabilities-with-replaceable-implementations.md).
+**Manifest** `capabilities/<name>.yaml`:
 
-### 4.4 Contracts
+```yaml
+capability: mail.classify
+schema_version: 1
+input: pim_contracts.mail.ClassifyInput
+output: pim_contracts.mail.Classification
+implementation:
+  kind: cascade            # rule | script | service | llm-agent | cascade
+  steps:
+    - kind: rule
+      ref: workers/rules/mail_classify.py
+    - kind: llm-agent
+      ref: agents/mail-classifier
+      when: previous.confidence < 0.8
+proposes: []               # risky action types, e.g. [send, rsvp]
+task_queue: mail-classify.v1
+timeouts:
+  start_to_close: 2m
+```
 
-See [ADR-0006](../adr/0006-contracts.md). Core types in `contracts/`:
+**Script contract:** JSON `TaskInput` on stdin, JSON `TaskResult` on stdout, logs on stderr. Exit code 0 = result on stdout; 2 = invalid input (non-retryable); 75 = temporary failure (retryable); other = failure (retryable).
 
+**From LLM to deterministic:** record LLM results with reasons, turn them into test cases, write a rule or script, run it in a cascade before the LLM, remove the LLM when the rule covers enough cases. The `implementation` field of every result shows which implementation produced it.
+
+### 4.4 Contracts *(proposed)*
+
+All shared types live in `contracts/` (package `pim_contracts`).
+
+- Every workflow, activity and Update takes **one** model and returns one model.
 - `TaskInput` – `capability`, `schema_version`, `input`, `context_refs`, `policy`, `idempotency_key`
 - `TaskResult` – `outcome` (`done`, `not_applicable`, `needs_approval`), `output`, `proposed_actions`, `confidence`, `reasons`, `implementation`
-- `ProposedAction` – `action_id`, `type` (`send`, `delete`, `rsvp`, `calendar_create`, …), `payload`, `reason`
+- `ProposedAction` – `action_id`, `type` (`send`, `delete`, `rsvp`, `calendar_create`, `calendar_update`), `payload`, `reason`
 - `Decision` – `action_id`, `decision` (`approve`, `reject`), optional `comment`
-- Domain types: `MailRef`, `MailMetadata`, `Classification`, `Invoice`, `Order`, `Invitation`, `CalendarEvent`
+- Domain types: `MailRef` (account, folder, UID, UIDVALIDITY), `MailMetadata`, `Classification`, `Invoice`, `Order`, `Invitation`, `CalendarEvent`
+- Mail bodies and attachments are never passed through Temporal (2 MB payload limit, privacy); pass `MailRef` and load the data in the activity.
+- Technical failures are exceptions (`ApplicationError`, `non_retryable=True` for invalid input), not result values.
+- Versioning: additive changes keep `schema_version`; breaking changes bump it and keep the old model while running workflows may use it.
+- JSON Schemas are exported from the models for non-Python implementations.
 
 ## 5. Runtime view
 
@@ -112,17 +145,22 @@ See [ADR-0006](../adr/0006-contracts.md). Core types in `contracts/`:
 1. `MailboxPollWorkflow` (schedule, every few minutes) calls `mail.list_new`.
 2. For each new mail it starts `MailWorkflow` with ID `mail-<hash>`; an existing ID means already processed.
 3. `MailWorkflow` runs capabilities as activities and sets its current details for the Web UI.
-4. Allowed actions (SEC-03) run directly. Risky actions (SEC-01) become `ProposedAction`s.
-5. The workflow waits on `workflow.wait_condition` until every proposal has a `Decision` via the Update `decide`, or a timeout expires (default: reject).
+4. Allowed actions run directly; risky actions become `ProposedAction`s (see 5.2).
+5. The workflow waits on `workflow.wait_condition` until every proposal has a `Decision`, or the timeout expires.
 6. Approved actions run as activities; the workflow ends with a summary.
 
 Later option: an IMAP IDLE listener that uses Signal-With-Start instead of polling.
 
-### 5.2 Approval
+### 5.2 Approval *(proposed)*
 
+- **Allowed without approval:** read, classify, flag, move into configured folders, create drafts.
+- **Only after approval:** send mail, delete mail, RSVP (accept, decline, tentative), create or change calendar entries.
+- The workflow keeps the open proposals, sets search attribute `NeedsApproval = true` and updates its current details.
 - Query `pending_approvals` returns open proposals.
-- Update `decide` takes `{"action_id": "...", "decision": "approve" | "reject"}`; a validator rejects unknown IDs.
-- Stage 0: Temporal Web UI (Update dialog). Stage 1: own page in `workers/hitl` that lists workflows with `NeedsApproval = true`.
+- Update `decide` takes `Decision` (`{"action_id": "...", "decision": "approve" | "reject"}`); a validator rejects unknown or already decided IDs.
+- No decision within 7 days counts as `reject`.
+- Each approved action runs as its own activity with the `Decision` in its input; the activity rejects input without an approval.
+- Stage 0: Temporal Web UI (Update dialog, Queries tab). Stage 1: own page in `workers/hitl` that lists workflows with `NeedsApproval = true`. Later: notifications (ntfy, Matrix or Telegram).
 
 ## 6. Deployment
 
@@ -145,8 +183,8 @@ Later option: an IMAP IDLE listener that uses Signal-With-Start instead of polli
 
 | # | Topic | Status |
 |---|---|---|
-| 1 | Python tooling (uv workspace, ruff, mypy or pyright, pytest) | proposed in ADR-0002 |
-| 2 | Language for later services and scripts | open, ADR per service |
+| 1 | Python tooling | proposed (section 3) |
+| 2 | Language for later services and scripts | open, decided per service |
 | 3 | LLM agent runtime (opencode as subprocess, pydantic-ai, both) | open |
 | 4 | Encryption key handling for the payload codec | open |
 | 5 | Codec server decodes summaries and details in the Web UI | to verify |

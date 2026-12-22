@@ -1,0 +1,10 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // docs/adr/ is the maintainer's decision log. Agents work from
+  // docs/architecture/architecture.md only (AGENTS.md, GEN-02).
+  // The "architect" agent re-allows access in its own permissions.
+  "permissions": [
+    { "action": "read", "resource": "*docs/adr/*", "effect": "deny" },
+    { "action": "edit", "resource": "*docs/adr/*", "effect": "deny" }
+  ]
+}
