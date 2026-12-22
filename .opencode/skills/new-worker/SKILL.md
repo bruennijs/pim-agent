@@ -13,6 +13,6 @@ Read first: `AGENTS.md`, `workers/AGENTS.md`, architecture section 4.4.
 4. **Ports:** put protocol access behind an interface in `ports.py`; tests use fakes.
 5. **Activities:** one input model, one output model; idempotent (ACT-01); timeouts and heartbeats (ACT-02); errors as exceptions (ACT-04); no personal data in logs.
 6. **Config:** credentials only from environment variables; document their names in the worker `README.md`.
-7. **Deploy:** add the worker to `deploy/` (compose and minikube).
+7. **Run:** the worker starts with `python -m pim_worker_<name>` and reads all configuration from environment variables (architecture 6.1). Add it to `deploy/` (Compose, Helm) only when a deployment beyond local processes exists.
 8. **Tests:** activity tests with the Temporal activity test environment and fakes.
 9. Run `make check`.

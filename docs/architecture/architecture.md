@@ -18,7 +18,7 @@ Binding rules: [AGENTS.md](../../AGENTS.md) and the area `AGENTS.md` files.
 - Mail and calendar provider: mailbox.org (IMAP, SMTP, CalDAV, CardDAV, Sieve).
 - Only OSI-approved licenses.
 - No third-party SaaS that sees mail content.
-- Runs in two places: coordinator in the cloud, local workers (browser, human in the loop) in minikube.
+- Every worker, including the workflow worker (coordinator), runs as a plain Python process – locally or in the cloud. The same code can be packaged as a container and deployed with Helm *(proposed)*. Workers that need the local machine (browser, human in the loop) run there.
 - Everything in the repository is written in English.
 
 ## 2. Context
@@ -164,11 +164,21 @@ Later option: an IMAP IDLE listener that uses Signal-With-Start instead of polli
 
 ## 6. Deployment
 
+### 6.1 Worker processes *(proposed)*
+
+- Every worker, including the workflow worker, starts with one command: `python -m <package>` (for example `python -m pim_workflows`, `python -m pim_worker_imap`).
+- All configuration comes from environment variables: Temporal address, namespace, TLS files, task queue, credentials. No environment-specific config files, no hard-coded hosts.
+- Workers keep no local state; they can be restarted and scaled to several replicas at any time.
+- Workers shut down cleanly on SIGTERM.
+- Where a worker runs is a deployment choice; the code does not change. Each worker can be built into a container image; `deploy/` holds Compose files and Helm charts, added when needed.
+
+### 6.2 Stages
+
 | Stage | Setup |
 |---|---|
-| 0 – local | `temporal server start-dev` (SQLite), workers as local processes |
-| 1 – minikube | Temporal (Helm) with PostgreSQL, workers as deployments |
-| 2 – distributed | Temporal in the cloud, local workers (browser, HITL) in minikube connect via mTLS |
+| 0 – local | `temporal server start-dev` (SQLite), all workers as local Python processes |
+| 1 – containers | Temporal (Helm) with PostgreSQL in minikube; workers as container images with Helm deployments |
+| 2 – distributed | Temporal and the workflow worker in the cloud (process or container); local workers (browser, HITL) on the local machine connect via mTLS |
 
 ## 7. Cross-cutting concepts
 

@@ -12,3 +12,4 @@ Status values: `Proposed` → `Accepted` → `Deprecated` or `Superseded by ADR-
 | [0004](0004-capabilities-with-replaceable-implementations.md) | Capabilities with replaceable implementations | Proposed |
 | [0005](0005-guardrails-and-approvals.md) | Guardrails and approvals through workflow Updates | Proposed |
 | [0006](0006-contracts.md) | Versioned Pydantic contracts | Proposed |
+| [0007](0007-deployment-neutral-workers.md) | Deployment-neutral worker processes | Proposed |
