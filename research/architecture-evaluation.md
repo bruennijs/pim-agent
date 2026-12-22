@@ -89,8 +89,8 @@ pim-agent/
 ### Grundprinzip: Vorschlag und Ausführung getrennt
 
 ```
-Trigger ──MailReceived──▶ Coordinator ──Task──▶ Implementierung (Agent | Skript | Service | Regel)
-                              │◀── Result + ProposedAction[] ──┘
+Trigger ──MailReceived──▶ Coordinator ──Activity-Aufruf──▶ Implementierung (Agent | Skript | Service | Regel)
+                              │◀── Ergebnis (+ ProposedAction[]) oder Fehler ──┘
                               ▼
                          Policy-Prüfung ──(Freigabe nötig)──▶ HITL ──Decision──┐
                               │ (automatisch erlaubt)                           │
@@ -98,11 +98,16 @@ Trigger ──MailReceived──▶ Coordinator ──Task──▶ Implementier
                      Ausführungs-Worker (mail-imap, calendar-caldav) ──▶ mailbox.org
 ```
 
+Die Verträge haben zwei Ebenen: **fachliche Verträge**, die wir selbst definieren und die unabhängig von der Engine sind (3.1), und **technische Felder**, die die Workflow-Engine ohnehin liefert (3.2).
+
+### 3.1 Fachliche Verträge
+
 | Vertrag | Zwischen | Wichtige Felder |
 |---|---|---|
 | Event `MailReceived` | Trigger → Coordinator | `account`, `mailbox`, `uidvalidity`, `uid`, `message_id` (nur Referenzen) |
-| Task-Hülle | Coordinator → Implementierung | `task_id`, `correlation_id`, `capability`, `schema_version`, `input`, `context_refs`, `policy`, `deadline`, `idempotency_key` |
-| Ergebnis-Hülle | Implementierung → Coordinator | `status` (succeeded, failed, needs_approval, not_applicable), `output`, `proposed_actions[]`, `confidence`, `reasons`, `implementation` (Art und Version), `audit` |
+| Task-Eingabe | Coordinator → Implementierung | `capability`, `schema_version`, `input`, `context_refs`, `policy`, `idempotency_key` |
+| Ergebnis | Implementierung → Coordinator | `outcome` (`done`, `not_applicable`, `needs_approval`), `output`, `proposed_actions[]`, `confidence`, `reasons`, `implementation` (Art und Version) |
+| Fehler | Implementierung → Coordinator | Kein Feld, sondern Exception: **fachlich** (`non_retryable`, z. B. ungültige Eingabe) oder **technisch** (Wiederholung über die Retry Policy der Engine) |
 | ProposedAction | Implementierung → Policy | `SetKeyword`, `MoveMail`, `CreateDraft`, `CreateEvent`, `CreateTodo`, `SendRsvp`, `StoreDocument` |
 | ApprovalRequest / ApprovalDecision | Coordinator ↔ HITL | Aktion, Zusammenfassung, Vorschau, Ablaufzeit / `approve`, `reject`, `edit`, wer, wann |
 | Ports | Worker → Integration | `MailPort`, `CalendarPort`, `ContactsPort`, `DocumentStore` (MCP oder Bibliothek, austauschbar) |
@@ -120,13 +125,37 @@ Trigger ──MailReceived──▶ Coordinator ──Task──▶ Implementier
 | `Invoice` | 5.1 | `vendor`, `invoice_no`, `amount`, `currency`, `due_date`, `document_ref` |
 | `Order` | 5.2 | `shop`, `order_no`, `carrier`, `tracking_no`, `status`, `return_deadline` |
 
+### 3.2 Abbildung auf die Engine
+
+Diese Felder definieren wir **nicht** selbst, die Engine liefert sie:
+
+| Feld | Temporal | Conductor OSS | Hatchet |
+|---|---|---|---|
+| Task-ID | Activity-ID | Task-ID | Task-Run-ID |
+| Korrelation | Workflow-ID (z. B. `mail-<message_id>`) | Workflow-ID / `correlationId` | Workflow-Run-ID / Metadaten |
+| Deadline | `start_to_close` / `schedule_to_close` | `responseTimeoutSeconds` / `timeoutSeconds` | `execution_timeout` |
+| Wiederholungen | Retry Policy, `attempt` | `retryCount`, `retryLogic` | `retries`, Backoff |
+| Status erfolgreich/fehlgeschlagen | Ergebnis oder `ApplicationError` | `COMPLETED` / `FAILED` / `FAILED_WITH_TERMINAL_ERROR` | Ergebnis oder Exception |
+| Technischer Verlauf | Event History | Workflow-Ausführung | Run-Verlauf |
+
+Begriffe pro Engine:
+
+| Konzept | Temporal | Conductor OSS | Hatchet |
+|---|---|---|---|
+| Coordinator | Workflow (Code) | Workflow-Definition (JSON) | Workflow / Durable Task |
+| Fähigkeit | Activity + Task Queue | Task-Typ | Task + Worker-Label |
+| Freigabe (HITL) | Signal / Update | `HUMAN`-Task | Durable Event |
+| Warten über Tage | Timer (`workflow.sleep`) | `WAIT`-Task | Durable Sleep |
+
+**Audit aufgeteilt:** Was technisch wann lief, steht im Verlauf der Engine. Fachliches (Freigabe-Entscheidungen, LLM-Ein- und Ausgaben, Beispiele für Testfälle) kommt ins eigene Audit-Log in Postgres.
+
 ### Entscheidungen zu den Verträgen
 
 - **JSON Schema:** dient gleichzeitig als Vertrag, als Vorgabe für strukturierte LLM-Ausgaben und zur Prüfung von Skript-Ausgaben.
 - **Versionierung:** Semver. Die Hauptversion steht im Queue-Namen (`mail-io.v1`).
 - **Nur Referenzen weitergeben (Claim Check):** Mail-Inhalte und Anhänge liegen im Objektspeicher, im Workflow stehen nur Referenzen.
 - **Datenschutz:** Payloads Ende-zu-Ende verschlüsseln, wenn der Coordinator in der Cloud läuft. Der Schlüssel bleibt lokal.
-- **Idempotenz:** Jede Aktion mit Seiteneffekt hat einen `idempotency_key`.
+- **Idempotenz:** Jede Aktion mit Seiteneffekt hat einen `idempotency_key`. Er wird aus Workflow-ID + Activity-ID abgeleitet, nicht frei vergeben. Die Engines führen Activities nur „mindestens einmal“ aus, nicht genau einmal. IMAP- und SMTP-Aufrufe müssen deshalb selbst gegen doppelte Ausführung abgesichert sein.
 
 ## 4. Austauschbare Implementierungen: Agent, Skript, Service, Regel
 
@@ -162,9 +191,18 @@ taskQueue: mail-file.v1
 
 ### Skript-Vertrag (`exec-script`)
 
-- **Eingabe:** Task-Hülle als JSON über `stdin`. Werte werden **nie** in die Kommandozeile eingesetzt (Schutz vor Shell-Injection).
-- **Ausgabe:** Ergebnis-Hülle als JSON über `stdout`. Sie wird gegen das Schema der Fähigkeit geprüft. Logs gehen an `stderr`.
-- **Exit-Codes:** `0` erfolgreich, `10` nicht zuständig (`not_applicable`), `20` fachlicher Fehler (keine Wiederholung), alles andere technischer Fehler (Wiederholung).
+Das Skript kennt die Workflow-Engine nicht. Deshalb bekommt es eine **vollständige, eigene Hülle**. Der `exec-script`-Worker übersetzt zwischen Activity und Skript.
+
+- **Eingabe:** Hülle als JSON über `stdin`: Task-Eingabe aus 3.1 plus die Felder der Engine aus 3.2 (`task_id`, `correlation_id`, `deadline`, `attempt`), die der Worker vor dem Aufruf ausfüllt. Werte werden **nie** in die Kommandozeile eingesetzt (Schutz vor Shell-Injection).
+- **Ausgabe:** Ergebnis aus 3.1 als JSON über `stdout`. Es wird gegen das Schema der Fähigkeit geprüft. Logs gehen an `stderr`.
+- **Exit-Codes und ihre Übersetzung durch den Worker:**
+
+  | Exit-Code | Bedeutung | Wird zu |
+  |---|---|---|
+  | `0` | erfolgreich | Ergebnis aus `stdout` (`outcome: done` oder `needs_approval`) |
+  | `10` | nicht zuständig | `outcome: not_applicable` |
+  | `20` | fachlicher Fehler | Exception ohne Wiederholung (`non_retryable`) |
+  | sonstige | technischer Fehler | Exception mit Wiederholung (Retry Policy) |
 - **Laufzeit:** Timeout und Ressourcenlimits pro Skript, eigenes Container-Image, keine Secrets außer den im Manifest genannten, kein Netzwerk außer bei ausdrücklicher Freigabe.
 - **Seiteneffekte:** Skripte liefern wie Agents nur `proposed_actions`. Ausgeführt wird ausschließlich über die Ausführungs-Worker und die Policy-Prüfung.
 
@@ -223,7 +261,7 @@ Die Ausführungs-Worker (`mail-imap`, `calendar-caldav`) sind grundsätzlich det
 1. Workflow-Engine: Temporal, Conductor OSS oder Hatchet (Spike mit 4.1)
 2. Hauptsprache: Python oder TypeScript
 3. MCP-Server oder direkte Bibliotheken für IMAP und CalDAV
-4. Verträge an A2A anlehnen oder eigene Hülle
+4. Fachliche Verträge an A2A anlehnen oder eigene Typen. Eine eigene vollständige Hülle wird nur noch für Skripte und externe Services ohne Engine-SDK gebraucht
 5. Format für Regeln: eigenes YAML oder Sieve, wo möglich
 6. Freigabe-Kanal
 7. Projektlizenz (MIT oder Apache-2.0)
