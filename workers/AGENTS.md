@@ -9,10 +9,10 @@ Activity workers. Each subfolder is one worker process and one package: `imap`, 
 - **ACT-03 (MUST)** One versioned task queue per worker or capability group: `<domain>-<worker>.v<major>`, for example `mail-imap.v1`.
 - **ACT-04 (MUST)** Business outcomes are `TaskResult.outcome`; technical errors raise exceptions. Invalid input raises `ApplicationError(non_retryable=True)`.
 - **ACT-05 (MUST)** Risky actions (send, delete, RSVP, calendar write) run only in activities whose input contains an approved `Decision`; they reject input without it.
-- **ACT-06 (MUST)** No personal data in logs (SEC-02). Log IDs and counts.
-- **ACT-07 (MUST)** Credentials come from environment variables; never from files in the repo.
-- **ACT-08 (SHOULD)** Keep protocol code (IMAP, CalDAV) behind a small port interface so that tests use fakes.
-- **ACT-09 (MUST)** `workers/scripts` runs scripts with the script contract from [ADR-0004](../docs/adr/0004-capabilities-with-replaceable-implementations.md): JSON stdin/stdout, exit codes 0, 2, 75, other.
+- **ACT-06 (SHOULD)** Keep protocol code (IMAP, CalDAV) behind a small port interface so that tests use fakes.
+- **ACT-07 (MUST)** `workers/scripts` runs scripts with the script contract from [ADR-0004](../docs/adr/0004-capabilities-with-replaceable-implementations.md): JSON stdin/stdout, exit codes 0, 2, 75, other.
+
+Logging and credentials: see SEC-02 and GEN-03 in the root `AGENTS.md` – log only IDs and counts, document required environment variables in the worker `README.md`.
 
 ## Worker layout (planned)
 

@@ -10,21 +10,20 @@ Scope of the first stage: use cases 1.1, 1.2, 1.3, 3.1, 3.3, 4.1, 4.2, 4.4, 5.1,
 
 ## Where to find what
 
-| Path | Content | Binding |
+| Path | Content | Area rules |
 |---|---|---|
-| `AGENTS.md` | This rulebook | yes |
-| `docs/architecture/architecture.md` | Target architecture (arc42, lean) | yes |
-| `docs/adr/` | Architecture decisions (ADR) | yes, once *Accepted* |
-| `contracts/` | Pydantic models shared by all components | yes |
-| `workflows/` | Temporal workflow code (coordinator) | – |
-| `workers/` | Activity workers: `imap`, `caldav`, `smtp`, `scripts`, `hitl`, … | – |
-| `agents/` | LLM agent definitions: prompts, rules, context | – |
-| `capabilities/` | One manifest per capability: which implementation runs | – |
+| `docs/architecture/architecture.md` | Target architecture (arc42, lean) | – |
+| `docs/adr/` | Architecture decisions (ADR), binding once *Accepted* | – |
+| `contracts/` | Pydantic models shared by all components | [`CON-*`](contracts/AGENTS.md) |
+| `workflows/` | Temporal workflow code (coordinator) | [`WF-*`](workflows/AGENTS.md) |
+| `workers/` | Activity workers: `imap`, `caldav`, `smtp`, `scripts`, `hitl`, … | [`ACT-*`](workers/AGENTS.md) |
+| `agents/` | LLM agent definitions: prompts, rules, context | [`AG-*`](agents/AGENTS.md) |
+| `capabilities/` | One manifest per capability: which implementation runs | [`CAP-*`](capabilities/AGENTS.md) |
 | `deploy/` | Docker Compose, minikube, Helm | – |
-| `.opencode/skills/` | Step-by-step guides for recurring tasks | yes |
-| `research/` | Background and evaluations (German) | no |
+| `.opencode/skills/` | Step-by-step guides for recurring tasks | – |
+| `research/` | Background and evaluations (German), not binding | – |
 
-Each area folder has its own `AGENTS.md` with area rules. Read it before you change files in that folder.
+This file holds the rules that apply everywhere. Rules for one area live only in that area's `AGENTS.md`.
 
 ## Technology (fixed)
 
@@ -52,27 +51,7 @@ Format: `ID (level)` rule – *check*.
 - **GEN-03 (MUST)** No secrets in the repository. Credentials come from the environment (1Password injects them). – *secret scan in CI*
 - **GEN-04 (SHOULD)** Small changes: one capability, workflow or worker per change.
 - **GEN-05 (MUST)** Do not add a dependency with a license that is not OSI-approved (for example SUL, BUSL, SSPL, ELv2). – *license check in CI*
-
-### Workflows (details: `workflows/AGENTS.md`)
-
-- **WF-01 (MUST)** Workflow code is deterministic: no I/O, no clock, no random, no threads, no network. Use `workflow.now()`, `workflow.uuid4()`, timers and activities. – *Temporal sandbox, replay test*
-- **WF-02 (MUST)** One workflow execution per mail, workflow ID `mail-<hash of Message-ID>`. – *unit test*
-- **WF-03 (MUST)** Every change to a released workflow is replay-safe (patching or a new workflow type). – *replay test against stored histories*
-- **WF-04 (MUST)** A workflow calls capabilities only through the capability client in `workflows/`, never an implementation directly. – *import lint*
-- **WF-05 (MUST)** Status for the Temporal Web UI: set a static summary and keep current details up to date. No personal data in summaries, details or search attributes (see SEC-02).
-
-### Activities and workers (details: `workers/AGENTS.md`)
-
-- **ACT-01 (MUST)** Activities are idempotent. The idempotency key is derived from workflow ID and activity ID. – *test*
-- **ACT-02 (MUST)** Every activity has a start-to-close timeout; long-running activities also heartbeat. – *review*
-- **ACT-03 (MUST)** A worker serves one versioned task queue per capability group, for example `mail-imap.v1`.
-- **ACT-04 (MUST)** Expected business outcomes are results (`outcome`), technical failures are exceptions. Non-retryable errors are marked as such.
-
-### LLM agents (details: `agents/AGENTS.md`)
-
-- **AG-01 (MUST)** An LLM agent returns a contract result with `confidence`, `reasons` and `proposed_actions`. It never performs a risky action itself.
-- **AG-02 (MUST)** Prompts, rules and context of an agent are files in `agents/<name>/`, versioned with the code.
-- **AG-03 (SHOULD)** Every agent has test cases (input mail, expected result) that run without network in CI with a recorded or fake model.
+- **GEN-06 (MUST)** Before you create or change files in an area from the table above, read that area's `AGENTS.md`, also when the folder is still empty. – *review*
 
 ### Guardrails and security
 
