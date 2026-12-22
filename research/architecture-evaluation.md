@@ -45,7 +45,7 @@ Grundlage: [email-assistant-use-cases.md](email-assistant-use-cases.md) (erste A
 
 ### Empfehlung
 
-- Spike mit Use Case **4.1** (ICS, CalDAV-Konflikte, Freigabe, iMIP-REPLY) in **Temporal**, **Conductor OSS** und **Hatchet**. Bewertet wird nach einer festen Kriterienmatrix, das Ergebnis halten wir als ADR fest.
+- Spike mit Use Case **4.1** (ICS, CalDAV-Konflikte, Freigabe, iMIP-REPLY) in **Temporal**, **Conductor OSS** und **Hatchet**. Bewertet wird nach einer festen Kriterienmatrix, das Ergebnis halten wir als ADR fest. Zur Matrix gehören auch „Status pro Mail in der mitgelieferten UI“ und „Freigabe ohne eigene UI“ (siehe Abschnitt 6).
 - Der Coordinator arbeitet deterministisch. Das LLM klassifiziert nur und liefert strukturierte Daten. Welche Fähigkeit daraus folgt, entscheidet der Coordinator anhand fester Regeln.
 
 ## 2. Repository- und Registry-Konzept
@@ -256,6 +256,76 @@ Die Ausführungs-Worker (`mail-imap`, `calendar-caldav`) sind grundsätzlich det
 2. **Stufe 1:** Minikube, Helm, External Secrets.
 3. **Stufe 2:** Steuerung und Coordinator in der Cloud, lokale Worker für Mail, HITL und Browser, verschlüsselte Payloads.
 
+## 6. Laufzeit-UI und Freigaben
+
+### Anforderungen
+
+- **Status pro Mail:** Zur Laufzeit zeigt eine UI mit wenig Aufwand den Zustand jedes Workflows für jede Mail.
+- **Ein- und Ausgaben der Worker:** Zwischenergebnisse und Vorschläge sind sichtbar, z. B. „Einladung annehmen oder ablehnen“.
+- **Entscheiden ohne Drittanbieter:** Freigaben lassen sich ohne externe Dienste (Slack, Telegram usw.) treffen.
+
+### Vergleich
+
+| Anforderung | Temporal | n8n | Conductor OSS |
+|---|---|---|---|
+| Status jedes Workflows pro Mail in einer Liste | ✅ Web UI ist dabei, filterbar über eigene Search Attributes | ✅ Executions-Liste, filterbar über Custom Data | ✅ UI mit Suche, z. B. nach `correlationId` |
+| Lesbarer Status statt reinem JSON | ✅ Summary, Details, Current Details (Markdown), Summary pro Activity | ✅ Ein- und Ausgabe jedes Knotens grafisch | ⚠️ Diagramm mit Task-Status, Ein- und Ausgabe als JSON |
+| Ein- und Ausgaben der Worker ansehen | ✅ Event History (Input/Result jeder Activity) | ✅ sehr komfortabel | ✅ JSON pro Task |
+| Entscheidung direkt in der UI treffen | ⚠️ Ja, über den Signal- oder Update-Dialog, aber nur als JSON | ✅ Formular, das n8n selbst ausliefert | ❌ In der Doku nur über API, CLI oder Event Handler |
+| Ohne Drittanbieter | ✅ | ✅ | ✅ (Anzeige), ❌ (Entscheidung ohne eigenes Tool) |
+| Lizenz | MIT | SUL, für uns als Kern ausgeschlossen | Apache-2.0 |
+
+### Temporal
+
+**Status pro Mail anzeigen**, alles direkt in der mitgelieferten Web UI:
+
+- **Liste aller Mails:** Workflow-ID `mail-<message_id>`. Beim Start setzt man `static_summary` (eine Zeile, max. 200 Bytes, z. B. „Einladung von X: Projekt-Sync“). Sie erscheint in der Workflow-Liste.
+- **Filtern nach Status:** Eigene Search Attributes, z. B. `MailStage` (Keyword), `Category`, `NeedsApproval` (Bool). Gefiltert wird dann z. B. mit `NeedsApproval = true`. Saved Views speichern solche Filter, allerdings nur lokal im Browser.
+  - Das braucht Advanced Visibility. Die gibt es mit PostgreSQL 12+ oder SQLite ab Server 1.20.
+  - Search Attributes werden **nicht verschlüsselt**. Deshalb keine Betreffzeilen oder Adressen hineinschreiben.
+- **Fortschritt in Textform:** `workflow.set_current_details(...)` lässt sich während des Laufs jederzeit ändern (Markdown, ohne Bilder, HTML oder Skripte), z. B. „Status: wartet auf Freigabe – Vorschlag: Einladung ablehnen, Konflikt mit ‚Zahnarzt 14:00‘ – Konfidenz 0,92“.
+- **Einzelne Schritte:** Jede Activity und jeder Timer kann einen `summary` bekommen, z. B. „ICS parsen“ oder „CalDAV-Konflikte prüfen“. Der Tab *User Metadata* zeigt diese Einträge als lesbares Protokoll.
+- **Ein- und Ausgaben der Worker:** Die Event History zeigt Input und Result jeder Activity (Ansichten Timeline, Compact, JSON). Bei verschlüsselten Payloads braucht die UI einen **Codec Server**. Den betreiben wir selbst lokal, er ist kein Drittanbieter.
+
+**Entscheidungen treffen:**
+
+- Die Web UI kann selbst **Signals und Updates senden** und **Queries ausführen**. Das Datenfeld nimmt genau **einen JSON-Wert** an. Beispiel:
+  - Query `pending_approvals` zeigt die offenen `ProposedAction`s.
+  - Update `decide` mit `{"action_id": "a1", "decision": "decline"}` liefert sofort eine Antwort oder einen Validierungsfehler zurück. Deshalb ist ein Update hier besser als ein Signal.
+- **Grenzen:**
+  - Es gibt keine Formulare oder Buttons. Man tippt JSON, und Tippfehler fängt nur der Validator im Update ab.
+  - Wer die UI nutzt, kann auch Terminate, Reset und Cancel auslösen. `TEMPORAL_DISABLE_WRITE_ACTIONS` schaltet *alle* Schreibaktionen ab, also auch Signals und Updates. Einzelne Schalter wie `TEMPORAL_WORKFLOW_TERMINATE_DISABLED` lassen Signal und Update erlaubt.
+  - Taugt für Entwickler und Stufe 0, nicht als Freigabe-Oberfläche für den Alltag.
+- **Nächster Schritt:** Ein kleiner eigener `workers/hitl` (Web-Seite mit Buttons). Er nutzt die Temporal-Client-API: `list_workflows("NeedsApproval = true")`, Query und Update.
+
+### n8n (zum Vergleich, Lizenz bleibt ein Ausschlussgrund)
+
+- **Status:** Jede Mail ist eine Execution. Die Liste zeigt den Status, und die Detailansicht zeigt Ein- und Ausgabe **jedes Knotens grafisch**.
+- **Filtern:** Mit Custom Execution Data (`$execution.customData.set(...)`). Begrenzt auf 10 Einträge, nur Strings, Werte bis 255 Zeichen. Self-hosted nur in **Registered Community** (kostenlose Registrierung) oder Enterprise.
+- **Entscheidung:** Der Wait-Knoten kann **„On Form Submitted“**. n8n liefert dann selbst ein Formular aus. Alternativ geht „On Webhook Call“. Während des Wartens liegt der Zustand in der Datenbank. Dazu kommt Human Review für Tools von AI Agents (Slack, Telegram oder n8n Chat).
+- **Nachteil:** Sustainable Use License, dazu Zustand und Logik in der n8n-eigenen Welt statt in unseren Verträgen.
+
+### Conductor OSS
+
+- **Status:** Die UI kann Ausführungen suchen (laut Doku nach `correlationId`, Status, Freitext). Sie zeigt den Workflow als Diagramm mit Task-Status und Ein- und Ausgabe jedes Tasks als JSON. Ein Feld für lesbaren Fortschrittstext fehlt, man müsste es über Task-Ausgaben nachbilden.
+- **Entscheidung:** Ein `HUMAN`-Task bleibt `IN_PROGRESS`, bis ihn die **Task Update API** (`POST api/tasks`), die CLI (`conductor task update-execution …`) oder ein Event Handler abschließt. Formulare oder eine Aufgabenliste für Menschen beschreibt die OSS-Doku nicht.
+- **Folge:** Für Freigaben ist von Anfang an eine eigene kleine UI oder ein CLI-Aufruf nötig.
+
+### Empfehlung
+
+1. **Stufe 0:** Nur die Temporal Web UI.
+   - Workflow-ID pro Mail, `static_summary`, Current Details als lesbarer Status, Activity-Summaries.
+   - 2–3 Search Attributes ohne personenbezogene Daten.
+   - Freigabe über den Update-Dialog, Terminate und Reset in der UI abgeschaltet.
+2. **Stufe 1:** Kleine eigene Freigabe-Seite (`workers/hitl`) mit Buttons Annehmen und Ablehnen, die per Temporal Client Query und Update aufruft. Die Temporal UI bleibt die Ansicht zum Debuggen.
+
+**Noch zu prüfen:**
+- Ob die UI Summary und Details über den Codec Server entschlüsselt.
+- Mit welchen Flags der Dev-Server Search Attributes anlegt.
+- Ob die Conductor-OSS-UI Tasks manuell abschließen kann.
+
+**Quellen:** [Temporal Web UI](https://docs.temporal.io/web-ui), [Enriching the UI (Python)](https://docs.temporal.io/develop/python/platform/enriching-ui), [Search Attributes](https://docs.temporal.io/search-attribute), [List Filter](https://docs.temporal.io/list-filter), [Web-UI-Umgebungsvariablen](https://docs.temporal.io/references/web-ui-environment-variables), [HITL-Tutorial](https://learn.temporal.io/tutorials/ai/building-durable-ai-applications/human-in-the-loop/), [n8n Wait](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.wait), [n8n Custom Executions Data](https://docs.n8n.io/workflows/executions/custom-executions-data/), [Conductor Human Task](https://docs.conductor-oss.org/documentation/configuration/workflowdef/systemtasks/human-task.html)
+
 ## Offene Entscheidungen (ADR-Kandidaten)
 
 1. Workflow-Engine: Temporal, Conductor OSS oder Hatchet (Spike mit 4.1)
@@ -263,5 +333,5 @@ Die Ausführungs-Worker (`mail-imap`, `calendar-caldav`) sind grundsätzlich det
 3. MCP-Server oder direkte Bibliotheken für IMAP und CalDAV
 4. Fachliche Verträge an A2A anlehnen oder eigene Typen. Eine eigene vollständige Hülle wird nur noch für Skripte und externe Services ohne Engine-SDK gebraucht
 5. Format für Regeln: eigenes YAML oder Sieve, wo möglich
-6. Freigabe-Kanal
+6. Freigabe-Kanal: zuerst Temporal Web UI, danach eigene Freigabe-Seite (Abschnitt 6) oder zusätzlich ntfy, Matrix bzw. Telegram
 7. Projektlizenz (MIT oder Apache-2.0)
