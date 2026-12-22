@@ -36,8 +36,8 @@ Binding rules: [AGENTS.md](../../AGENTS.md) and the area `AGENTS.md` files.
      +----------------+-----------------+------------------+
      |                |                 |                  |
 +----v-----+   +------v-----+   +-------v------+   +-------v------+
-| imap/smtp|   |  caldav /  |   | scripts and  |   |  LLM agents  |
-|  worker  |   |  carddav   |   |  services    |   |  (opencode,  |
+| imap/smtp|   |  caldav /  |   |    later:    |   |  LLM agents  |
+|  worker  |   |  carddav   |   |   services   |   |  (opencode,  |
 +----+-----+   +------+-----+   +--------------+   |  pydantic-ai)|
      |                |                            +--------------+
      v                v
@@ -51,7 +51,6 @@ Binding rules: [AGENTS.md](../../AGENTS.md) and the area `AGENTS.md` files.
 | Orchestration | Temporal is the only orchestrator. One workflow execution per mail. Workflows coordinate, activities do the work. Human decisions enter through Updates, state is read through Queries. |
 | Language | Python with the Temporal Python SDK for workflows and workers. Other languages for later services and scripts only after a separate decision. |
 | Contracts | Pydantic v2 models, `temporalio.contrib.pydantic.pydantic_data_converter` *(proposed)* |
-| Work units | Capabilities with replaceable implementations *(proposed)* |
 | Safety | Guardrails; approvals through the workflow Update `decide` *(proposed)* |
 | Tooling | `uv` workspace, `ruff`, `pyright` or `mypy` (strict), `pytest`, `make check` *(proposed)* |
 
@@ -71,10 +70,8 @@ pim-agent/
 │   ├── imap/                 # read, flag, move, append drafts
 │   ├── smtp/                 # send (only after approval)
 │   ├── caldav/               # calendar and contacts
-│   ├── scripts/              # runs shell scripts behind a capability
 │   └── hitl/                 # later: small approval page
 ├── agents/                   # LLM agent definitions
-├── capabilities/             # one manifest per capability
 ├── deploy/                   # compose, minikube, helm
 └── docs/architecture/
 ```
@@ -86,50 +83,13 @@ pim-agent/
 - `FollowUpWorkflow` – started by a schedule (3.3): compare sent mails with replies, create follow-up drafts.
 - `MailboxPollWorkflow` – started by a Temporal Schedule; lists new mails and starts `MailWorkflow` per mail. Duplicate starts are rejected by the workflow ID.
 
-### 4.3 Capabilities *(proposed)*
-
-A capability is a named unit of work with an input and output contract. Name: `<domain>.<verb>[_<object>]`, for example `mail.classify`, `mail.extract_invoice`, `calendar.find_conflicts`, `mail.draft_reply`. Workflows call capabilities through one capability client in `workflows/`; the client maps a capability to activity name and task queue. Workflows never change when the implementation changes.
-
-| Kind | Example |
-|---|---|
-| `rule` | sender in VIP list → priority high |
-| `script` | shell script behind the script contract |
-| `service` | own microservice behind its own task queue |
-| `llm-agent` | prompt plus rules in `agents/<name>/` |
-| `cascade` | try `rule`, fall back to `llm-agent` below a confidence threshold |
-
-**Manifest** `capabilities/<name>.yaml`:
-
-```yaml
-capability: mail.classify
-schema_version: 1
-input: pim_contracts.mail.ClassifyInput
-output: pim_contracts.mail.Classification
-implementation:
-  kind: cascade            # rule | script | service | llm-agent | cascade
-  steps:
-    - kind: rule
-      ref: workers/rules/mail_classify.py
-    - kind: llm-agent
-      ref: agents/mail-classifier
-      when: previous.confidence < 0.8
-proposes: []               # risky action types, e.g. [send, rsvp]
-task_queue: mail-classify.v1
-timeouts:
-  start_to_close: 2m
-```
-
-**Script contract:** JSON `TaskInput` on stdin, JSON `TaskResult` on stdout, logs on stderr. Exit code 0 = result on stdout; 2 = invalid input (non-retryable); 75 = temporary failure (retryable); other = failure (retryable).
-
-**From LLM to deterministic:** record LLM results with reasons, turn them into test cases, write a rule or script, run it in a cascade before the LLM, remove the LLM when the rule covers enough cases. The `implementation` field of every result shows which implementation produced it.
-
-### 4.4 Contracts *(proposed)*
+### 4.3 Contracts *(proposed)*
 
 All shared types live in `contracts/` (package `pim_contracts`).
 
 - Every workflow, activity and Update takes **one** model and returns one model.
-- `TaskInput` – `capability`, `schema_version`, `input`, `context_refs`, `policy`, `idempotency_key`
-- `TaskResult` – `outcome` (`done`, `not_applicable`, `needs_approval`), `output`, `proposed_actions`, `confidence`, `reasons`, `implementation`
+- `TaskInput` – `schema_version`, `input`, `context_refs`, `policy`, `idempotency_key`
+- `TaskResult` – `outcome` (`done`, `not_applicable`, `needs_approval`), `output`, `proposed_actions`, `confidence`, `reasons`
 - `ProposedAction` – `action_id`, `type` (`send`, `delete`, `rsvp`, `calendar_create`, `calendar_update`), `payload`, `reason`
 - `Decision` – `action_id`, `decision` (`approve`, `reject`), optional `comment`
 - Domain types: `MailRef` (account, folder, UID, UIDVALIDITY), `MailMetadata`, `Classification`, `Invoice`, `Order`, `Invitation`, `CalendarEvent`
@@ -142,9 +102,9 @@ All shared types live in `contracts/` (package `pim_contracts`).
 
 ### 5.1 New mail
 
-1. `MailboxPollWorkflow` (schedule, every few minutes) calls `mail.list_new`.
+1. `MailboxPollWorkflow` (schedule, every few minutes) runs the activity `list_new_mails`.
 2. For each new mail it starts `MailWorkflow` with ID `mail-<hash>`; an existing ID means already processed.
-3. `MailWorkflow` runs capabilities as activities and sets its current details for the Web UI.
+3. `MailWorkflow` runs its steps as activities and sets its current details for the Web UI.
 4. Allowed actions run directly; risky actions become `ProposedAction`s (see 5.2).
 5. The workflow waits on `workflow.wait_condition` until every proposal has a `Decision`, or the timeout expires.
 6. Approved actions run as activities; the workflow ends with a summary.
@@ -187,7 +147,7 @@ Later option: an IMAP IDLE listener that uses Signal-With-Start instead of polli
 - **Write protection in the UI:** terminate and reset disabled; signals and updates stay enabled for approvals.
 - **Secrets:** app passwords from 1Password via environment variables.
 - **Observability:** structured logs without personal data; Temporal metrics.
-- **Testing:** unit tests per capability, workflow tests with the Temporal time-skipping test environment, replay tests with stored histories, agent tests with recorded model output.
+- **Testing:** unit tests per activity, workflow tests with the Temporal time-skipping test environment, replay tests with stored histories, agent tests with recorded model output.
 
 ## 8. Risks and open points
 

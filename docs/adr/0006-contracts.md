@@ -13,8 +13,8 @@ Workflows, workers, scripts, services and LLM agents exchange data. Temporal tra
 - All shared types live in `contracts/` (package `pim_contracts`) as Pydantic v2 models.
 - Every workflow, activity and Update takes **one** model as input and returns one model.
 - Envelope types:
-  - `TaskInput`: `capability`, `schema_version`, `input`, `context_refs`, `policy`, `idempotency_key`
-  - `TaskResult`: `outcome` (`done` | `not_applicable` | `needs_approval`), `output`, `proposed_actions`, `confidence`, `reasons`, `implementation`
+  - `TaskInput`: `schema_version`, `input`, `context_refs`, `policy`, `idempotency_key`
+  - `TaskResult`: `outcome` (`done` | `not_applicable` | `needs_approval`), `output`, `proposed_actions`, `confidence`, `reasons`
   - `ProposedAction`, `Decision`
 - Large data (mail bodies, attachments) is not passed in payloads; pass references (`MailRef`: account, folder, UID, UIDVALIDITY) and let the activity load the data.
 - Technical failures are exceptions (`ApplicationError`, `non_retryable` where appropriate), not result values.

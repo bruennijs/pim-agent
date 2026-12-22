@@ -5,7 +5,7 @@ description: Create a new activity worker package in pim-agent under workers/ (t
 
 # New worker
 
-Read first: `AGENTS.md`, `workers/AGENTS.md`, architecture section 4.4.
+Read first: `AGENTS.md`, `workers/AGENTS.md`, architecture section 4.3.
 
 1. **Decide** whether an existing worker can host the activities. Create a new worker only for a new external system, a new runtime location (cloud or local) or different scaling.
 2. **Create** `workers/<name>/` with `pyproject.toml`, `src/pim_worker_<name>/{activities.py,ports.py,main.py}`, `tests/`. Add it to the uv workspace.

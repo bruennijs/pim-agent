@@ -1,6 +1,6 @@
 # AGENTS.md – contracts/
 
-Shared Pydantic v2 models (package `pim_contracts`). Read [architecture](../docs/architecture/architecture.md) section 4.4 first.
+Shared Pydantic v2 models (package `pim_contracts`). Read [architecture](../docs/architecture/architecture.md) section 4.3 first.
 
 ## Rules
 
