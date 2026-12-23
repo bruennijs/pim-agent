@@ -13,15 +13,15 @@ Scope of the first stage: use cases 1.1, 1.2, 1.3, 3.1, 3.3, 4.1, 4.2, 4.4, 5.1,
 | Path | Content | Area rules |
 |---|---|---|
 | `docs/architecture/architecture.md` | Binding target architecture – the only architecture source | – |
-| `contracts/` | Pydantic models shared by all components | [`CON-*`](contracts/AGENTS.md) |
-| `workflows/` | Temporal workflow code (coordinator) | [`WF-*`](workflows/AGENTS.md) |
-| `workers/` | Activity workers: `imap`, `caldav`, `smtp`, `hitl`, … | [`ACT-*`](workers/AGENTS.md) |
-| `agents/` | LLM agent definitions: prompts, rules, context | [`AG-*`](agents/AGENTS.md) |
+| `contracts/` | Pydantic models shared by all components | [`CON-06`](contracts/AGENTS.md) |
+| `workflows/` | Temporal workflow code (coordinator) | [`WF-07`](workflows/AGENTS.md) |
+| `workers/` | Activity workers: `imap`, `caldav`, `smtp`, `hitl`, … | – |
+| `agents/` | LLM agent definitions: prompts, rules, context | – |
 | `deploy/` | Docker Compose, minikube, Helm | – |
 | `.opencode/skills/` | Step-by-step guides for recurring tasks | – |
 | `research/` | Background and evaluations (German), not binding | – |
 
-This file holds the rules that apply everywhere. Rules for one area live only in that area's `AGENTS.md`.
+This file holds the rules that apply everywhere. All other rules, including security and guardrails, live in the architecture document (sections 4.4 and 7.2). The area `AGENTS.md` files hold only layout and a few code-style rules.
 
 ## Technology (fixed)
 
@@ -51,13 +51,6 @@ Format: `ID (level)` rule – *check*.
 - **GEN-04 (SHOULD)** Small changes: one workflow, worker or agent per change.
 - **GEN-05 (MUST)** Do not add a dependency with a license that is not OSI-approved (for example SUL, BUSL, SSPL, ELv2). – *license check in CI*
 - **GEN-06 (MUST)** Before you create or change files in an area from the table above, read that area's `AGENTS.md`, also when the folder is still empty. – *review*
-
-### Guardrails and security
-
-- **SEC-01 (MUST)** Risky actions need an approval through the workflow Update `decide`: send mail, delete mail, accept or decline invitations (RSVP), create or change calendar entries. – *test per action type*
-- **SEC-02 (MUST)** No mail content, addresses, subjects or names in logs, search attributes, workflow summaries or details. Payloads are encrypted by the payload codec. – *review, log test*
-- **SEC-03 (MUST)** Allowed without approval: read, classify, flag, move into configured folders, create drafts.
-- **SEC-04 (MUST)** Every action that changes the mailbox or calendar is recorded in the workflow history with its reason.
 
 ## Definition of done
 

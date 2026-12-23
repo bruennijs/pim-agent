@@ -2,7 +2,7 @@
 
 Lean [arc42](https://arc42.org). This document is the **condensed, binding target architecture** for implementation. It is derived from the architecture decisions kept by the maintainer; every accepted decision changes this document in the same change. Do not look for further architecture sources. Items marked *(proposed)* are not yet decided; implement them as described, but expect changes.
 
-Binding rules: [AGENTS.md](../../AGENTS.md) and the area `AGENTS.md` files.
+Architecture rules are in section 4.4 (building blocks) and section 7.2 (security and guardrails). Rules are written as `ID (level)` rule – *check*; **MUST** is binding, **SHOULD** may be broken only with a written reason in the change. Only a few code-style rules stay in the area `AGENTS.md` files.
 
 ## 1. Goals and constraints
 
@@ -87,16 +87,51 @@ pim-agent/
 
 All shared types live in `contracts/` (package `pim_contracts`).
 
-- Every workflow, activity and Update takes **one** model and returns one model.
 - `TaskInput` – `schema_version`, `input`, `context_refs`, `policy`, `idempotency_key`
 - `TaskResult` – `outcome` (`done`, `not_applicable`, `needs_approval`), `output`, `proposed_actions`, `confidence`, `reasons`
 - `ProposedAction` – `action_id`, `type` (`send`, `delete`, `rsvp`, `calendar_create`, `calendar_update`), `payload`, `reason`
 - `Decision` – `action_id`, `decision` (`approve`, `reject`), optional `comment`
 - Domain types: `MailRef` (account, folder, UID, UIDVALIDITY), `MailMetadata`, `Classification`, `Invoice`, `Order`, `Invitation`, `CalendarEvent`
-- Mail bodies and attachments are never passed through Temporal (2 MB payload limit, privacy); pass `MailRef` and load the data in the activity.
 - Technical failures are exceptions (`ApplicationError`, `non_retryable=True` for invalid input), not result values.
-- Versioning: additive changes keep `schema_version`; breaking changes bump it and keep the old model while running workflows may use it.
 - JSON Schemas are exported from the models for non-Python implementations.
+
+### 4.4 Rules
+
+**Contracts**
+
+- **CON-01 (MUST)** Change contracts before the code that uses them; contract changes and their users go into the same change. – *review*
+- **CON-02 (MUST)** One input model and one output model per workflow, activity and Update. – *review*
+- **CON-03 (MUST)** Additive changes keep `schema_version`. Breaking changes (rename, remove, type change, new required field) bump `schema_version`; keep the old model while running workflows may use it. – *review, replay test*
+- **CON-04 (MUST)** No mail bodies or attachments in models passed through Temporal (2 MB payload limit, privacy); pass `MailRef` and load the data in the activity. – *review*
+- **CON-05 (MUST)** Models are pure data: no I/O, no imports from `workflows/`, `workers/` or `agents/`. They must be importable inside the Temporal workflow sandbox. – *import lint*
+- **CON-07 (MUST)** Exported JSON Schemas are regenerated with every contract change. – *CI check*
+
+**Workflows**
+
+- **WF-01 (MUST)** Deterministic code only. Forbidden in workflow code: I/O, network, file access, `datetime.now()`, `random`, `uuid.uuid4()`, threads, environment variables, logging with the standard logger. Use `workflow.now()`, `workflow.uuid4()`, `workflow.random()`, `workflow.sleep()`, `workflow.logger`. – *Temporal sandbox, replay test*
+- **WF-02 (MUST)** Workflow ID for mail processing: `mail-<sha256 of Message-ID, first 32 hex chars>`. Other workflows: `<type>-<stable business key>`. – *unit test*
+- **WF-03 (MUST)** Changes to released workflows are replay-safe: use `workflow.patched()` or a new workflow type. Every workflow has a replay test against stored histories in `tests/histories/`. – *replay test*
+- **WF-04 (MUST)** Workflows call work only as activities (`workflow.execute_activity` with activity name and task queue). No direct imports from `workers/` or `agents/`. – *import lint*
+- **WF-05 (MUST)** Set `static_summary` at start and update current details (`workflow.set_current_details`) at each step. Text contains only IDs, categories and step names (SEC-02). – *workflow test*
+- **WF-06 (MUST)** Risky actions follow section 5.2: collect `ProposedAction`s, expose Query `pending_approvals`, accept Update `decide` with a validator, wait with `workflow.wait_condition` and a timeout. – *workflow tests: approve, reject, timeout*
+- **WF-08 (SHOULD)** Long-lived workflows (pollers, follow-ups) use `continue_as_new` before the history grows large.
+- **WF-09 (SHOULD)** One child workflow per sub-process with its own lifecycle (for example invitations).
+
+**Workers**
+
+- **ACT-01 (MUST)** Activities are idempotent. Derive the idempotency key from `activity.info().workflow_id` and `activity.info().activity_id`; check before you change state (for example, an IMAP keyword marks a processed step). – *test*
+- **ACT-02 (MUST)** Set a start-to-close timeout for every activity. Activities that can run longer than 30 s heartbeat and have a heartbeat timeout. – *review*
+- **ACT-03 (MUST)** One versioned task queue per worker: `<domain>-<worker>.v<major>`, for example `mail-imap.v1`. – *review*
+- **ACT-04 (MUST)** Business outcomes are `TaskResult.outcome`; technical errors raise exceptions. Invalid input raises `ApplicationError(non_retryable=True)`. – *test*
+- **ACT-06 (SHOULD)** Keep protocol code (IMAP, CalDAV) behind a small port interface so that tests use fakes.
+
+**LLM agents**
+
+- **AG-01 (MUST)** An agent is called by an activity in a worker and never talks to Temporal, the mailbox or the calendar on its own. It returns a `TaskResult` with `confidence`, `reasons` and `proposed_actions` and never performs a risky action (SEC-01). – *review, agent test cases*
+- **AG-02 (MUST)** Everything that defines an agent is a file in `agents/<name>/` and versioned. – *review*
+- **AG-03 (SHOULD)** Every agent has test cases in `agents/<name>/cases/` that run in CI without network (recorded or fake model).
+- **AG-04 (MUST)** Use an agent only when rules or code cannot solve the task. Document in the agent's `README.md` why. – *review*
+- **AG-06 (SHOULD)** Agent output is validated against the output contract; invalid output is a retryable failure at most twice, then `needs_approval`.
 
 ## 5. Runtime view
 
@@ -113,13 +148,12 @@ Later option: an IMAP IDLE listener that uses Signal-With-Start instead of polli
 
 ### 5.2 Approval *(proposed)*
 
-- **Allowed without approval:** read, classify, flag, move into configured folders, create drafts.
-- **Only after approval:** send mail, delete mail, RSVP (accept, decline, tentative), create or change calendar entries.
+- Which actions need approval: SEC-01 and SEC-03 (section 7.2).
 - The workflow keeps the open proposals, sets search attribute `NeedsApproval = true` and updates its current details.
 - Query `pending_approvals` returns open proposals.
 - Update `decide` takes `Decision` (`{"action_id": "...", "decision": "approve" | "reject"}`); a validator rejects unknown or already decided IDs.
 - No decision within 7 days counts as `reject`.
-- Each approved action runs as its own activity with the `Decision` in its input; the activity rejects input without an approval.
+- Each approved action runs as its own activity with the `Decision` in its input (ACT-05).
 - Stage 0: Temporal Web UI (Update dialog, Queries tab). Stage 1: own page in `workers/hitl` that lists workflows with `NeedsApproval = true`. Later: notifications (ntfy, Matrix or Telegram).
 
 ## 6. Deployment
@@ -142,12 +176,23 @@ Later option: an IMAP IDLE listener that uses Signal-With-Start instead of polli
 
 ## 7. Cross-cutting concepts
 
+### 7.1 Concepts
+
 - **Visibility:** static summary and current details per workflow, activity summaries, 2–3 search attributes without personal data (for example `Category`, `NeedsApproval`, `UseCase`).
 - **Privacy:** payload codec encrypts all payloads; a local codec server decodes them for the Web UI.
 - **Write protection in the UI:** terminate and reset disabled; signals and updates stay enabled for approvals.
 - **Secrets:** app passwords from 1Password via environment variables.
 - **Observability:** structured logs without personal data; Temporal metrics.
-- **Testing:** unit tests per activity, workflow tests with the Temporal time-skipping test environment, replay tests with stored histories, agent tests with recorded model output.
+- **Testing:** unit tests per activity, workflow tests with the Temporal time-skipping test environment and mocked activities, replay tests with stored histories, agent tests with recorded model output.
+
+### 7.2 Security and guardrails
+
+- **SEC-01 (MUST)** Risky actions need an approval through the workflow Update `decide` (section 5.2): send mail, delete mail, RSVP (accept, decline, tentative), create or change calendar entries. – *test per action type*
+- **SEC-02 (MUST)** No mail content, addresses, subjects or names in logs, search attributes, workflow summaries or details. Payloads are encrypted by the payload codec. – *review, log test*
+- **SEC-03 (MUST)** Allowed without approval: read, classify, flag, move into configured folders, create drafts.
+- **SEC-04 (MUST)** Every action that changes the mailbox or calendar is recorded in the workflow history with its reason.
+- **ACT-05 (MUST)** Risky actions run only in activities whose input contains an approved `Decision`; they reject input without it. – *test per action type*
+- **AG-05 (MUST)** Send only the data the task needs to the model. Mail content goes only to models approved in the agent's `agent.yaml`. – *review*
 
 ## 8. Risks and open points
 

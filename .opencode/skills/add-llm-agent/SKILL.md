@@ -5,7 +5,7 @@ description: Add an LLM agent to pim-agent (agent.yaml, prompt, rules, test case
 
 # Add an LLM agent
 
-Read first: `AGENTS.md`, `agents/AGENTS.md`, architecture sections 4.3 and 5.2.
+Read first: `AGENTS.md`, `agents/AGENTS.md`, architecture sections 4.3, 4.4, 5.2 and 7.2.
 
 1. **Justify:** write in `agents/<name>/README.md` why rules or code are not enough.
 2. **Create** `agents/<name>/` with `agent.yaml`, `prompt.md`, `rules.md`, `README.md`, `cases/`.
