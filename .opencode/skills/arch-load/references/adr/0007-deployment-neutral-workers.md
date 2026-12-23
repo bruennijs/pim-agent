@@ -27,4 +27,3 @@ The architecture said "coordinator in the cloud, local workers in minikube". Thi
 
 - Positive: start locally with `temporal server start-dev` and plain processes; containerise and deploy with Helm later without code changes.
 - Negative: configuration through environment variables must be documented per worker.
-- Follow-up: changes to `docs/architecture/architecture.md` sections 1 and 6 (without naming this ADR); Dockerfile and Helm chart when the first deployment beyond stage 0 is needed.

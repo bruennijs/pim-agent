@@ -21,4 +21,3 @@ What do we do? Write it as a rule that an agent can follow.
 
 - Positive:
 - Negative:
-- Follow-up: changes to `docs/architecture/architecture.md` and to rules in `AGENTS.md` files (without naming this ADR), tasks

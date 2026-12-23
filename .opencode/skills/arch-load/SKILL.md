@@ -1,6 +1,6 @@
 ---
-name: architecture
-description: Load when writing a feature roadmap, feature specification or plan, assess general macro or system architecture or changing the architecture.
+name: arch-load
+description: Load arc42 document(s) and ADRs when writing a feature roadmap, feature specification or plan, assess general macro or system architecture or changing the architecture.
 ---
 
 # Architecture

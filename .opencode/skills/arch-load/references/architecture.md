@@ -1,6 +1,6 @@
 # Architecture – pim-agent
 
-Lean [arc42](https://arc42.org). This document is the **condensed, binding target architecture** for implementation. It is derived from the architecture decisions kept by the maintainer; every accepted decision changes this document in the same change. Do not look for further architecture sources. Items marked *(proposed)* are not yet decided; implement them as described, but expect changes.
+Lean [arc42](https://arc42.org). This document is the **condensed, binding target architecture** for implementation. It is derived only from the architecture decisions accepted by the maintainer; after a decision is accepted, it is condensed into this document. Do not look for further architecture sources.
 
 Architecture rules are in section 4.4 (building blocks) and section 7.2 (security and guardrails). Rules are written as `ID (level)` rule – *check*; **MUST** is binding, **SHOULD** may be broken only with a written reason in the change. Only a few code-style rules stay in the area `AGENTS.md` files.
 
@@ -18,7 +18,7 @@ Architecture rules are in section 4.4 (building blocks) and section 7.2 (securit
 - Mail and calendar provider: mailbox.org (IMAP, SMTP, CalDAV, CardDAV, Sieve).
 - Only OSI-approved licenses.
 - No third-party SaaS that sees mail content.
-- Every worker, including the workflow worker (coordinator), runs as a plain Python process – locally or in the cloud. The same code can be packaged as a container and deployed with Helm *(proposed)*. Workers that need the local machine (browser, human in the loop) run there.
+- Every worker, including the workflow worker (coordinator), runs as a plain Python process – locally or in the cloud. Workers that need the local machine (browser, human in the loop) run there.
 - Everything in the repository is written in English.
 
 ## 2. Context
@@ -50,9 +50,6 @@ Architecture rules are in section 4.4 (building blocks) and section 7.2 (securit
 |---|---|
 | Orchestration | Temporal is the only orchestrator. One workflow execution per mail. Workflows coordinate, activities do the work. Human decisions enter through Updates, state is read through Queries. |
 | Language | Python with the Temporal Python SDK for workflows and workers. Other languages for later services and scripts only after a separate decision. |
-| Contracts | Pydantic v2 models, `temporalio.contrib.pydantic.pydantic_data_converter` *(proposed)* |
-| Safety | Guardrails; approvals through the workflow Update `decide` *(proposed)* |
-| Tooling | `uv` workspace, `ruff`, `pyright` or `mypy` (strict), `pytest`, `make check` *(proposed)* |
 
 Rejected: other engines (Conductor OSS, Hatchet) and engines with non-OSI licenses (n8n, Restate, Inngest). Do not introduce a second orchestrator.
 
@@ -83,17 +80,9 @@ pim-agent/
 - `FollowUpWorkflow` – started by a schedule (3.3): compare sent mails with replies, create follow-up drafts.
 - `MailboxPollWorkflow` – started by a Temporal Schedule; lists new mails and starts `MailWorkflow` per mail. Duplicate starts are rejected by the workflow ID.
 
-### 4.3 Contracts *(proposed)*
+### 4.3 Contracts
 
-All shared types live in `contracts/` (package `pim_contracts`).
-
-- `TaskInput` – `schema_version`, `input`, `context_refs`, `policy`, `idempotency_key`
-- `TaskResult` – `outcome` (`done`, `not_applicable`, `needs_approval`), `output`, `proposed_actions`, `confidence`, `reasons`
-- `ProposedAction` – `action_id`, `type` (`send`, `delete`, `rsvp`, `calendar_create`, `calendar_update`), `payload`, `reason`
-- `Decision` – `action_id`, `decision` (`approve`, `reject`), optional `comment`
-- Domain types: `MailRef` (account, folder, UID, UIDVALIDITY), `MailMetadata`, `Classification`, `Invoice`, `Order`, `Invitation`, `CalendarEvent`
-- Technical failures are exceptions (`ApplicationError`, `non_retryable=True` for invalid input), not result values.
-- JSON Schemas are exported from the models for non-Python implementations.
+Not decided yet.
 
 ### 4.4 Rules
 
@@ -146,25 +135,15 @@ All shared types live in `contracts/` (package `pim_contracts`).
 
 Later option: an IMAP IDLE listener that uses Signal-With-Start instead of polling.
 
-### 5.2 Approval *(proposed)*
+### 5.2 Approval
 
-- Which actions need approval: SEC-01 and SEC-03 (section 7.2).
-- The workflow keeps the open proposals, sets search attribute `NeedsApproval = true` and updates its current details.
-- Query `pending_approvals` returns open proposals.
-- Update `decide` takes `Decision` (`{"action_id": "...", "decision": "approve" | "reject"}`); a validator rejects unknown or already decided IDs.
-- No decision within 7 days counts as `reject`.
-- Each approved action runs as its own activity with the `Decision` in its input (ACT-05).
-- Stage 0: Temporal Web UI (Update dialog, Queries tab). Stage 1: own page in `workers/hitl` that lists workflows with `NeedsApproval = true`. Later: notifications (ntfy, Matrix or Telegram).
+Not decided yet.
 
 ## 6. Deployment
 
-### 6.1 Worker processes *(proposed)*
+### 6.1 Worker processes
 
-- Every worker, including the workflow worker, starts with one command: `python -m <package>` (for example `python -m pim_workflows`, `python -m pim_worker_imap`).
-- All configuration comes from environment variables: Temporal address, namespace, TLS files, task queue, credentials. No environment-specific config files, no hard-coded hosts.
-- Workers keep no local state; they can be restarted and scaled to several replicas at any time.
-- Workers shut down cleanly on SIGTERM.
-- Where a worker runs is a deployment choice; the code does not change. Each worker can be built into a container image; `deploy/` holds Compose files and Helm charts, added when needed.
+Not decided yet.
 
 ### 6.2 Stages
 
@@ -198,7 +177,7 @@ Later option: an IMAP IDLE listener that uses Signal-With-Start instead of polli
 
 | # | Topic | Status |
 |---|---|---|
-| 1 | Python tooling | proposed (section 3) |
+| 1 | Python tooling | open |
 | 2 | Language for later services and scripts | open, decided per service |
 | 3 | LLM agent runtime (opencode as subprocess, pydantic-ai, both) | open |
 | 4 | Encryption key handling for the payload codec | open |

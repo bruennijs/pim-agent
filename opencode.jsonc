@@ -1,12 +1,16 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  // The skill "architecture" holds the architecture and the decision log
-  // (.opencode/skills/architecture/references/). It is locked for all agents;
-  // the "architect" agent (and later the "specifier" agent) re-allows it in
-  // its own permissions.
+  // The skill "arch-load" holds the architecture and the decision log
+  // (.opencode/skills/arch-load/references/). It is locked for all agents;
+  // the "architect" agent (read and write) and the "solution-architect" agent
+  // (read only) re-allow it in their own permissions.
+  // The skills "arch-write-adr" and "arch-condense-adr" are locked for all
+  // agents except "architect".
   "permissions": [
-    { "action": "skill", "resource": "architecture", "effect": "deny" },
-    { "action": "read", "resource": "*.opencode/skills/architecture/*", "effect": "deny" },
-    { "action": "edit", "resource": "*.opencode/skills/architecture/*", "effect": "deny" }
+    { "action": "skill", "resource": "arch-load", "effect": "deny" },
+    { "action": "skill", "resource": "arch-write-adr", "effect": "deny" },
+    { "action": "skill", "resource": "arch-condense-adr", "effect": "deny" },
+    { "action": "read", "resource": "*.opencode/skills/arch-load/*", "effect": "deny" },
+    { "action": "edit", "resource": "*.opencode/skills/arch-load/*", "effect": "deny" }
   ]
 }

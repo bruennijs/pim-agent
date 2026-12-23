@@ -60,4 +60,4 @@ Format: `ID (level)` rule – *check*.
 
 ## Skills
 
-Use the skill when the task matches: `new-workflow`, `new-worker`, `add-llm-agent` (in `.opencode/skills/`). The skill `architecture` is available only to agents that are allowed to use it in `opencode.jsonc`.
+Use the skill when the task matches: `new-workflow`, `new-worker`, `add-llm-agent` (in `.opencode/skills/`). The skill `arch-load` is available only to agents that are allowed to use it in `opencode.jsonc`.
