@@ -4,5 +4,5 @@ agentic approach for maintaining and managing email and calender in (e.g. mailbo
 ## Documentation
 
 - [AGENTS.md](AGENTS.md) – rules for contributors and AI agents
-- [Architecture](docs/architecture/architecture.md)
-- [Architecture decisions](docs/adr/README.md)
+- [Architecture](.opencode/skills/architecture/references/architecture.md)
+- [Architecture decisions](.opencode/skills/architecture/references/adr/README.md)
